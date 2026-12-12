@@ -27917,7 +27917,7 @@ ${fe}`,
         }
 
         function j(ie) {
-          n.toneMapping !== ys && (n.toneMapping = ys), n.toneMappingExposure = 1, n.setRenderTarget(m), n.clear(!0, !0, !1), (i.quality.name === "ultra" || e.shot || (T & 1) === 0 || !h.shadow.map) && (n.shadowMap.needsUpdate = !0), n.render(r, a), E && (A.copyDepth(b), n.setRenderTarget(m)), s.depthRange(0, .05);
+          n.toneMapping !== ys && (n.toneMapping = ys), n.toneMappingExposure = 1, n.setRenderTarget(m), n.clear(!0, !0, !1), (i.quality.name === "ultra" || e.shot || (T & 3) === 0 || !h.shadow.map) && (n.shadowMap.needsUpdate = !0), n.render(r, a), E && (A.copyDepth(b), n.setRenderTarget(m)), s.depthRange(0, .05);
           let F = r.environmentIntensity,
             X = r.environment,
             ne = N.interiorEnv && i.level && i.level.interiorBoxes && i.level.interiorBoxes[0],
@@ -52882,20 +52882,36 @@ vObjP = position; vONrm = normal; vWNrm = normalize(mat3(modelMatrix) * normal);
     (function() {
       'use strict';
 
-      /* ---------- 性能：像素比硬压（移动端高分屏最大掉帧源） ---------- */
+      /* ---------- 性能：恒定高清 + 上下文级优化（画质绝不压缩） ---------- */
       var IS_MOBILE = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ||
         (navigator.maxTouchPoints > 1 && Math.min(screen.width, screen.height) < 900);
       try {
         var realDpr = window.devicePixelRatio || 1;
-        var dprCapNow = IS_MOBILE ? 1.7 : 1.9;
         try {
           Object.defineProperty(window, 'devicePixelRatio', {
             get: function() {
-              return Math.min(realDpr, dprCapNow);
+              return Math.min(realDpr, 2.25);
             },
             configurable: true
           });
         } catch (e) {}
+        // WebGL 上下文属性优化：关掉引擎用不到的多重采样/透明通道，开启高性能偏好
+        // 与低延迟合成（安卓 WebView 提升最大），画面零损失
+        var _gcv = HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext = function(type, attrs) {
+          if (type === 'webgl' || type === 'webgl2' || type === 'experimental-webgl') {
+            var a = attrs ? JSON.parse(JSON.stringify(attrs)) : {};
+            a.antialias = false;
+            a.alpha = false;
+            a.depth = a.depth !== false;
+            a.stencil = false;
+            a.preserveDrawingBuffer = false;
+            a.powerPreference = 'high-performance';
+            a.desynchronized = true;
+            return _gcv.call(this, type, a);
+          }
+          return _gcv.call(this, type, attrs);
+        };
       } catch (e) {}
 
       /* ---------- 枪械参数 ---------- */
@@ -53342,7 +53358,6 @@ vObjP = position; vONrm = normal; vWNrm = normalize(mat3(modelMatrix) * normal);
             if (e && e.state === 'playing') {
               setTimeout(function() {
                 setWeapon(cur, true);
-                perfApply(perfIdx);
                 if (!hintShown) {
                   hintShown = true;
                   hudMsg('点击左侧武器名字即可切换 · 数字键 1-6 / Q 同样可用', 5);
@@ -53354,102 +53369,33 @@ vObjP = position; vONrm = normal; vWNrm = normalize(mat3(modelMatrix) * normal);
         renderRail();
       }
 
-      /* ---------- 性能自适应：FPS 监控 + 自动降档 ---------- */
-      var LEVELS = [{
-          name: '流畅',
-          dpr: 1.25,
-          scale: 0.68,
-          msaa: 0,
-          shadow: 512,
-          tex: 512,
-          volSteps: 8,
-          ao: false,
-          planar: 0,
-          bloom: true,
-          motionBlur: false,
-          rain: 0.25
-        },
-        {
-          name: '均衡',
-          dpr: 1.70,
-          scale: 1.00,
-          msaa: 0,
-          shadow: 1024,
-          tex: 1024,
-          volSteps: 12,
-          ao: true,
-          planar: 0.3,
-          bloom: true,
-          motionBlur: false,
-          rain: 0.50
-        },
-        {
-          name: '高清',
-          dpr: 2.25,
-          scale: 1.00,
-          msaa: 2,
-          shadow: 2048,
-          tex: 2048,
-          volSteps: 18,
-          ao: true,
-          planar: 0.5,
-          bloom: true,
-          motionBlur: false,
-          rain: 0.75
-        }
-      ];
-      var perfIdx = 1,
-        perfApplied = -1,
-        perfFrames = 0,
-        perfT0 = 0,
-        perfCool = 0,
-        perfStable = 0;
-
-      function perfApply(i) {
-        perfIdx = Math.max(0, Math.min(LEVELS.length - 1, i));
-        if (perfIdx === perfApplied) return;
-        perfApplied = perfIdx;
-        dprCapNow = LEVELS[perfIdx].dpr;
-        try {
+      /* ---------- 画质恒定：高清档（不自动压缩，流畅度靠代码级优化保障） ---------- */
+      var QUALITY = {
+        name: '高清',
+        scale: 1.00,
+        msaa: 2,
+        shadow: 2048,
+        tex: 2048,
+        volSteps: 18,
+        ao: true,
+        planar: 0.5,
+        bloom: true,
+        motionBlur: false,
+        rain: 0.75
+      };
+      (function() {
+        var tries = 0;
+        var t = setInterval(function() {
+          tries++;
           var G = window.__G;
-          if (G && G.render && G.render.setQuality) G.render.setQuality(LEVELS[perfIdx]);
-        } catch (e) {}
-      }
-      setInterval(function() {
-        var G = window.__G;
-        if (!G || !G.render || !G.game || G.game.state === 'title') {
-          perfT0 = 0;
-          return;
-        }
-        var f = window.__frames || 0,
-          now = performance.now();
-        if (!perfT0) {
-          perfT0 = now;
-          perfFrames = f;
-          return;
-        }
-        var dt = now - perfT0;
-        if (dt < 1500) return;
-        var fps = (f - perfFrames) / (dt / 1000);
-        perfT0 = now;
-        perfFrames = f;
-        if (perfCool > 0) {
-          perfCool--;
-          return;
-        }
-        if (fps < 26 && perfIdx > 0) {
-          perfApply(perfIdx - 1);
-          perfCool = 3;
-          perfStable = 0;
-        } else if (fps > 57) {
-          perfStable++;
-          if (perfStable >= 8 && perfIdx < LEVELS.length - 1) {
-            perfApply(perfIdx + 1);
-            perfStable = 0;
-            perfCool = 6;
-          }
-        } else perfStable = 0;
-      }, 800);
+          if (G && G.render && G.render.setQuality) {
+            try {
+              G.render.setQuality(QUALITY);
+            } catch (e) {}
+            clearInterval(t);
+          } else if (tries > 120) clearInterval(t);
+        }, 500);
+      })();
 
       /* ---------- 输入 ---------- */
       var lastIdx = cur;

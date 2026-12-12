@@ -56,4 +56,4 @@
 
 ## 校验
 
-index.html SHA-256：`53e98dda1fa4dfd55ed004ef89fce58098dd114050a5fff9c66635e1010d4019`
+index.html SHA-256：`f31ef8f714ee57f4bcc6e8b53db0c27064e7411e3592cc763dde5bcbca662d75`
